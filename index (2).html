@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Люблю тебя, Дашуля</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #000000;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas#screen {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: #000000;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen"></canvas>
+
+  <script>
+    if (window.Telegram && window.Telegram.WebApp) {
+      const tg = window.Telegram.WebApp;
+      tg.ready();
+      tg.expand();
+      if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+      if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+    }
+
+    const WORD = "люблю•тебя•дашуля•";
+    const TOP_TEXT = "люблю тебя, дашуля:";
+    const FONT_FAMILY = '"SF Mono", ui-monospace, Menlo, Consolas, "Courier New", monospace';
+
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    const sampleCanvas = document.createElement("canvas");
+    const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    const textCanvas = document.createElement("canvas");
+    const textCtx = textCanvas.getContext("2d");
+    const glowCanvas = document.createElement("canvas");
+    const glowCtx = glowCanvas.getContext("2d");
+
+    // --- Процедурные карты лепестка ---
+    function createPetalMaps() {
+      const bCanvas = document.createElement("canvas");
+      bCanvas.width = 256;
+      bCanvas.height = 256;
+      const bctx = bCanvas.getContext("2d");
+
+      const rCanvas = document.createElement("canvas");
+      rCanvas.width = 256;
+      rCanvas.height = 256;
+      const rctx = rCanvas.getContext("2d");
+
+      const cCanvas = document.createElement("canvas");
+      cCanvas.width = 256;
+      cCanvas.height = 256;
+      const cctx = cCanvas.getContext("2d");
+
+      bctx.fillStyle = "#808080";
+      bctx.fillRect(0, 0, 256, 256);
+
+      const rGrad = rctx.createLinearGradient(0, 256, 0, 0);
+      rGrad.addColorStop(0, "#dbdbdb");
+      rGrad.addColorStop(0.6, "#a4a4a4");
+      rGrad.addColorStop(1, "#7a7a7a");
+      rctx.fillStyle = rGrad;
+      rctx.fillRect(0, 0, 256, 256);
+
+      cctx.fillStyle = "#ebd8dd";
+      cctx.fillRect(0, 0, 256, 256);
+
+      for (let i = -22; i <= 22; i++) {
+        const x0 = 128 + i * 1.8;
+        const cx = 128 + i * 5.2;
+        const x1 = 128 + i * 8.4;
+
+        bctx.beginPath();
+        bctx.moveTo(x0, 256);
+        bctx.quadraticCurveTo(cx, 128, x1, 0);
+        bctx.strokeStyle = i % 2 === 0 ? "rgba(215,215,215,0.34)" : "rgba(60,60,60,0.30)";
+        bctx.lineWidth = 1.4;
+        bctx.stroke();
+
+        cctx.beginPath();
+        cctx.moveTo(x0, 256);
+        cctx.quadraticCurveTo(cx, 128, x1, 0);
+        cctx.strokeStyle = "rgba(135, 45, 65, 0.20)";
+        cctx.lineWidth = 1.2;
+        cctx.stroke();
+      }
+
+      const bImg = bctx.getImageData(0, 0, 256, 256);
+      const rImg = rctx.getImageData(0, 0, 256, 256);
+      for (let p = 0; p < bImg.data.length; p += 4) {
+        const n = (Math.random() - 0.5) * 26;
+        bImg.data[p] = Math.max(0, Math.min(255, bImg.data[p] + n));
+        bImg.data[p + 1] = Math.max(0, Math.min(255, bImg.data[p + 1] + n));
+        bImg.data[p + 2] = Math.max(0, Math.min(255, bImg.data[p + 2] + n));
+
+        const rn = (Math.random() - 0.5) * 18;
+        rImg.data[p] = Math.max(0, Math.min(255, rImg.data[p] + rn));
+        rImg.data[p + 1] = Math.max(0, Math.min(255, rImg.data[p + 1] + rn));
+        rImg.data[p + 2] = Math.max(0, Math.min(255, rImg.data[p + 2] + rn));
+      }
+      bctx.putImageData(bImg, 0, 0);
+      rctx.putImageData(rImg, 0, 0);
+
+      return {
+        bumpMap: new THREE.CanvasTexture(bCanvas),
+        roughnessMap: new THREE.CanvasTexture(rCanvas),
+        colorMap: new THREE.CanvasTexture(cCanvas)
+      };
+    }
+
+    function createLeafBumpTexture() {
+      const lCanvas = document.createElement("canvas");
+      lCanvas.width = 256;
+      lCanvas.height = 256;
+      const lctx = lCanvas.getContext("2d");
+
+      lctx.fillStyle = "#808080";
+      lctx.fillRect(0, 0, 256, 256);
+
+      for (let y = 18; y < 246; y += 15) {
+        lctx.beginPath();
+        lctx.moveTo(128, y);
+        lctx.quadraticCurveTo(82, y - 8, 26, y - 22);
+        lctx.moveTo(128, y);
+        lctx.quadraticCurveTo(174, y - 8, 230, y - 22);
+        lctx.strokeStyle = "rgba(50,50,50,0.48)";
+        lctx.lineWidth = 1.4;
+        lctx.stroke();
+      }
+
+      for (let i = 0; i < 1100; i++) {
+        const hx = Math.random() * 256;
+        const hy = Math.random() * 256;
+        const ang = (hx < 128 ? -2.2 : -0.9) + (Math.random() - 0.5) * 0.5;
+        const len = 2 + Math.random() * 3.5;
+        lctx.beginPath();
+        lctx.moveTo(hx, hy);
+        lctx.lineTo(hx + Math.cos(ang) * len, hy + Math.sin(ang) * len);
+        lctx.strokeStyle = Math.random() > 0.5 ? "rgba(215,215,215,0.22)" : "rgba(75,75,75,0.2)";
+        lctx.lineWidth = 0.7;
+        lctx.stroke();
+      }
+
+      return new THREE.CanvasTexture(lCanvas);
+    }
+
+    // --- 1. 3D-сцена бордовой розы ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: "high-performance"
+    });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+
+    const roseGroup = new THREE.Group();
+    scene.add(roseGroup);
+
+    const hash = (n) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+
+    function createPetalGeo(seed, curlAmt, waveAmt, isCore) {
+      const geo = new THREE.PlaneGeometry(1, 1, 24, 24);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const twist = seed % 2 === 0 ? 1 : -1;
+
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i);
+        const v = pos.getY(i) + 0.5;
+
+        const width = 0.20 + Math.pow(Math.sin(Math.pow(v, 0.80) * Math.PI * 0.87), 0.72) * 1.04;
+        const x = u * width;
+
+        const arch = Math.pow(Math.abs(u) * 2, 2.15) * 0.23 * v;
+        const wave = Math.sin(u * 10 + seed) * 0.025 * Math.pow(v, 1.3) * waveAmt;
+        const y = v * 1.03 - arch + wave;
+
+        const cup = -Math.pow(u * 1.9, 2) * (isCore ? 0.34 : 0.25) * Math.sin(v * Math.PI * 0.9);
+        const lipCurl = Math.pow(Math.max(0, v - 0.52) / 0.48, 2.05) * (0.26 * curlAmt);
+        const asym = Math.max(0, v - 0.50) * u * twist * (isCore ? 0.20 : 0.14);
+        const z = cup + lipCurl + asym;
+
+        pos.setXYZ(i, x, y, z);
+
+        const ao = 0.10 + Math.pow(v, 0.90) * 0.90;
+        const edgeGlow = Math.pow(Math.abs(u) * 2, 1.7) * 0.04;
+        const c = new THREE.Color();
+
+        if (v < 0.45) {
+          const k = v / 0.45;
+          c.setRGB(0.11 + k * 0.28, 0.005 + k * 0.01, 0.025 + k * 0.045);
+        } else if (v < 0.82) {
+          const k = (v - 0.45) / 0.37;
+          c.setRGB(0.39 + k * 0.24, 0.015 + k * 0.03, 0.07 + k * 0.06);
+        } else {
+          const k = (v - 0.82) / 0.18;
+          c.setRGB(0.63 + k * 0.15, 0.045 + k * (0.065 + edgeGlow), 0.13 + k * (0.09 + edgeGlow));
+        }
+
+        c.multiplyScalar(ao);
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const petalMaps = createPetalMaps();
+    const leafBumpTex = createLeafBumpTexture();
+
+    const petalMat = new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      map: petalMaps.colorMap,
+      bumpMap: petalMaps.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: petalMaps.roughnessMap,
+      roughness: 0.60,
+      metalness: 0.03,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.44,
+      emissive: new THREE.Color(0x1f0107),
+      emissiveIntensity: 0.42,
+      side: THREE.DoubleSide
+    });
+
+    const petals = [];
+    const totalPetals = 38;
+    const goldenAngle = 2.3999632;
+
+    for (let i = 0; i < totalPetals; i++) {
+      const t = i / (totalPetals - 1);
+      const jitter = (hash(i) - 0.5) * 0.11;
+      const isCore = i < 9;
+
+      const geo = createPetalGeo(i, 0.28 + t * 1.22, 0.35 + t * 0.90, isCore);
+      const holder = new THREE.Group();
+      const mesh = new THREE.Mesh(geo, petalMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      const scale = 0.26 + Math.pow(t, 0.80) * 0.86 + jitter * 0.12;
+      mesh.scale.set(scale, scale, scale);
+
+      const closedTilt = 0.06 + t * 0.12;
+      const openTilt = (isCore ? 0.10 : 0.14) + Math.pow(t, 0.88) * 0.96 + jitter * 0.14;
+
+      mesh.rotation.x = closedTilt;
+      mesh.rotation.z = jitter * 0.28 + (isCore ? 0.12 : 0);
+
+      const radius = 0.012 + Math.pow(t, 0.95) * 0.34;
+      mesh.position.z = radius;
+      mesh.position.y = 0.20 - t * 0.28;
+
+      holder.rotation.y = i * goldenAngle + jitter * 0.32;
+      holder.add(mesh);
+      roseGroup.add(holder);
+
+      petals.push({ mesh, closedTilt, openTilt, t });
+    }
+
+    const hairMat = new THREE.LineBasicMaterial({
+      color: 0x8fb096,
+      transparent: true,
+      opacity: 0.23
+    });
+
+    // Стебель + шипы + ворсинки
+    const stemCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.05, 0),
+      new THREE.Vector3(0.03, -0.45, 0.02),
+      new THREE.Vector3(-0.02, -0.98, 0)
+    ]);
+    const stemGeo = new THREE.TubeGeometry(stemCurve, 18, 0.038, 10, false);
+    const stemMat = new THREE.MeshStandardMaterial({
+      color: 0x24472e,
+      roughness: 0.68,
+      metalness: 0.02
+    });
+    const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+    stemMesh.castShadow = true;
+    stemMesh.receiveShadow = true;
+    roseGroup.add(stemMesh);
+
+    const thornMat = new THREE.MeshStandardMaterial({ color: 0x421a20, roughness: 0.52 });
+    const thornGeo = new THREE.ConeGeometry(0.015, 0.052, 7);
+    for (let th = 0; th < 5; th++) {
+      const tt = 0.20 + th * 0.16;
+      const pt = stemCurve.getPoint(tt);
+      const ang = th * 2.1 + 0.5;
+      const thorn = new THREE.Mesh(thornGeo, thornMat);
+      thorn.position.set(
+        pt.x + Math.cos(ang) * 0.042,
+        pt.y,
+        pt.z + Math.sin(ang) * 0.042
+      );
+      thorn.rotation.set(0, -ang, -1.85);
+      thorn.castShadow = true;
+      roseGroup.add(thorn);
+    }
+
+    const stemHairPos = [];
+    for (let i = 0; i < 65; i++) {
+      const tt = 0.06 + (i / 65) * 0.88;
+      const pt = stemCurve.getPoint(tt);
+      const ang = i * 2.4 + hash(i) * 0.8;
+      const nx = Math.cos(ang);
+      const nz = Math.sin(ang);
+      const r = 0.037;
+      const len = 0.014 + hash(i + 99) * 0.014;
+      stemHairPos.push(
+        pt.x + nx * r, pt.y, pt.z + nz * r,
+        pt.x + nx * (r + len), pt.y + len * 0.55, pt.z + nz * (r + len)
+      );
+    }
+    const stemHairGeo = new THREE.BufferGeometry();
+    stemHairGeo.setAttribute("position", new THREE.Float32BufferAttribute(stemHairPos, 3));
+    roseGroup.add(new THREE.LineSegments(stemHairGeo, hairMat));
+
+    for (let s = 0; s < 5; s++) {
+      const sepalShape = new THREE.Shape();
+      sepalShape.moveTo(0, 0);
+      sepalShape.quadraticCurveTo(0.075, 0.17, 0, 0.38);
+      sepalShape.quadraticCurveTo(-0.075, 0.17, 0, 0);
+      const sepalGeo = new THREE.ShapeGeometry(sepalShape, 10);
+      const sepal = new THREE.Mesh(sepalGeo, stemMat);
+
+      const sepalHairPos = [];
+      for (let hIdx = 1; hIdx <= 10; hIdx++) {
+        const vv = hIdx / 11;
+        const edgeX = Math.sin(vv * Math.PI) * 0.038;
+        const edgeY = vv * 0.38;
+        const hLen = 0.014 + (hIdx % 2) * 0.006;
+        sepalHairPos.push(edgeX, edgeY, 0, edgeX + hLen, edgeY + hLen * 0.7, 0.005);
+        sepalHairPos.push(-edgeX, edgeY, 0, -edgeX - hLen, edgeY + hLen * 0.7, 0.005);
+      }
+      const sHairGeo = new THREE.BufferGeometry();
+      sHairGeo.setAttribute("position", new THREE.Float32BufferAttribute(sepalHairPos, 3));
+      sepal.add(new THREE.LineSegments(sHairGeo, hairMat));
+
+      sepal.position.y = -0.11;
+      const holder = new THREE.Group();
+      sepal.rotation.x = 1.28;
+      holder.rotation.y = (s * Math.PI * 2) / 5 + 0.3;
+      holder.add(sepal);
+      roseGroup.add(holder);
+    }
+
+    const leafMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      bumpMap: leafBumpTex,
+      bumpScale: 0.014,
+      roughness: 0.62,
+      side: THREE.DoubleSide
+    });
+
+    function createSingleLeaflet(seed, scaleVal) {
+      const geo = new THREE.PlaneGeometry(0.36, 0.50, 14, 14);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+
+      const calcLeafPoint = (u, v) => {
+        const wFactor = Math.sin(Math.pow(v, 0.72) * Math.PI);
+        const serr = Math.sin(v * 26) * 0.012 * wFactor;
+        const x = u * (0.36 * wFactor + serr);
+        const y = v * 0.50;
+        const z = -Math.pow(v, 1.6) * 0.10 + Math.abs(u) * 0.055;
+        return { x, y, z };
+      };
+
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) / 0.36;
+        const v = pos.getY(i) / 0.50 + 0.5;
+        const pt = calcLeafPoint(u, v);
+
+        pos.setXYZ(i, pt.x, pt.y, pt.z);
+
+        const vein = 0.65 + Math.abs(u) * 0.55;
+        colors[i * 3] = 0.10 * vein;
+        colors[i * 3 + 1] = (0.28 + v * 0.12) * vein;
+        colors[i * 3 + 2] = 0.13 * vein;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const leaf = new THREE.Mesh(geo, leafMat);
+
+      const leafHairPos = [];
+      for (let k = 0; k < 28; k++) {
+        const v = 0.08 + (k / 28) * 0.86;
+        const hLen = 0.012 + hash(k + seed * 30) * 0.011;
+
+        const pR = calcLeafPoint(0.5, v);
+        leafHairPos.push(pR.x, pR.y, pR.z, pR.x + hLen * 0.85, pR.y + hLen * 0.65, pR.z + hLen * 0.4);
+
+        const pL = calcLeafPoint(-0.5, v);
+        leafHairPos.push(pL.x, pL.y, pL.z, pL.x - hLen * 0.85, pL.y + hLen * 0.65, pL.z + hLen * 0.4);
+      }
+
+      for (let k = 0; k < 30; k++) {
+        const u = (hash(k * 3 + seed * 17) - 0.5) * 0.72;
+        const v = 0.10 + hash(k * 5 + seed * 11) * 0.80;
+        const pt = calcLeafPoint(u, v);
+        const hLen = 0.009 + hash(k + 50) * 0.009;
+        leafHairPos.push(pt.x, pt.y, pt.z, pt.x + u * hLen * 0.7, pt.y + hLen * 0.55, pt.z + hLen);
+      }
+
+      const lHairGeo = new THREE.BufferGeometry();
+      lHairGeo.setAttribute("position", new THREE.Float32BufferAttribute(leafHairPos, 3));
+      leaf.add(new THREE.LineSegments(lHairGeo, hairMat));
+
+      leaf.scale.setScalar(scaleVal);
+      leaf.castShadow = true;
+      leaf.receiveShadow = true;
+      return leaf;
+    }
+
+    function createLeafBranch(sideSign, posY, scaleVal) {
+      const branch = new THREE.Group();
+
+      const petioleGeo = new THREE.CylinderGeometry(0.009, 0.013, 0.22, 6);
+      const petiole = new THREE.Mesh(petioleGeo, stemMat);
+      petiole.position.set(0, 0.11, 0);
+      branch.add(petiole);
+
+      const mainLeaf = createSingleLeaflet(sideSign * 1, 0.90);
+      mainLeaf.position.set(0, 0.20, 0);
+      branch.add(mainLeaf);
+
+      const sideLeafL = createSingleLeaflet(sideSign * 2, 0.58);
+      sideLeafL.position.set(-0.01, 0.11, 0);
+      sideLeafL.rotation.set(0.15, 0.1, 0.85);
+      branch.add(sideLeafL);
+
+      const sideLeafR = createSingleLeaflet(sideSign * 3, 0.58);
+      sideLeafR.position.set(0.01, 0.11, 0);
+      sideLeafR.rotation.set(0.15, -0.1, -0.85);
+      branch.add(sideLeafR);
+
+      branch.scale.setScalar(scaleVal);
+      branch.position.set(sideSign * 0.03, posY, 0);
+      branch.rotation.set(1.05, sideSign * 0.45, -sideSign * 0.92);
+      return branch;
+    }
+
+    roseGroup.add(createLeafBranch(1, -0.44, 0.95));
+    roseGroup.add(createLeafBranch(-1, -0.63, 0.86));
+
+    // Освещение (оптимизировано под iPhone 1024x1024 тени)
+    const hemiLight = new THREE.HemisphereLight(0xd47d92, 0x120004, 0.46);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff0ec, 1.58);
+    dirLight.position.set(-2.3, 3.6, 2.5);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.near = 0.5;
+    dirLight.shadow.camera.far = 10;
+    dirLight.shadow.camera.left = -1.7;
+    dirLight.shadow.camera.right = 1.7;
+    dirLight.shadow.camera.top = 1.7;
+    dirLight.shadow.camera.bottom = -1.7;
+    dirLight.shadow.normalBias = 0.02;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0xb81d48, 1.15);
+    rimLight.position.set(1.8, 2.2, -2.6);
+    scene.add(rimLight);
+
+    const pinkLight1 = new THREE.PointLight(0xc91644, 1.35, 10);
+    pinkLight1.position.set(1.6, 0.5, 1.8);
+    scene.add(pinkLight1);
+
+    const pinkLight2 = new THREE.PointLight(0x7d0833, 1.15, 10);
+    pinkLight2.position.set(-1.5, 1.6, -1.8);
+    scene.add(pinkLight2);
+
+    // --- 2. Настройка экрана под iPhone и далёкой камеры ---
+    let cols = 0, rows = 0;
+    let cellW = 6, cellH = 9, fontSize = 9;
+    let roseTopRow = 15, roseBottomRow = 50;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      textCanvas.width = w * dpr;
+      textCanvas.height = h * dpr;
+      textCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      glowCanvas.width = Math.max(1, Math.floor(w / 3));
+      glowCanvas.height = Math.max(1, Math.floor(h / 3));
+
+      const minSide = Math.min(w, h);
+      // Аккуратный шрифт для экрана iPhone
+      fontSize = Math.max(8, Math.min(11, Math.round(minSide / 44)));
+      textCtx.font = `bold ${fontSize}px ${FONT_FAMILY}`;
+      const measured = textCtx.measureText("я").width;
+      cellW = Math.max(fontSize * 0.58, measured * 1.0);
+      cellH = fontSize * 0.96;
+
+      cols = Math.floor(w / cellW);
+      rows = Math.floor(h / cellH);
+
+      roseTopRow = Math.round(rows * 0.28);
+      roseBottomRow = Math.round(rows * 0.72);
+
+      sampleCanvas.width = cols;
+      sampleCanvas.height = rows;
+
+      // Камера значительно дальше (targetHalfSpan = 1.95), вся роза с листьями и стеблем свободно в кадре
+      const aspect = w / h;
+      camera.aspect = aspect;
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const targetHalfSpan = 1.95;
+      const dist = targetHalfSpan / (tanHalfFov * Math.min(1, aspect));
+
+      camera.position.set(0, dist * 0.60, dist * 0.80);
+      camera.lookAt(0, -0.14, 0);
+      camera.updateProjectionMatrix();
+
+      const rw = 460;
+      renderer.setSize(rw, Math.max(1, Math.round(rw / aspect)));
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+
+    // --- 3. Управление пальцем на iPhone (без скролла и случайного закрытия) ---
+    let userYawOffset = 0;
+    let userPitchOffset = 0;
+    let isDragging = false;
+    let prevX = 0, prevY = 0;
+    let manualPulseStart = -10;
+
+    canvas.addEventListener("pointerdown", (e) => {
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      manualPulseStart = performance.now() / 1000;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+      userYawOffset += (e.clientX - prevX) * 0.01;
+      userPitchOffset = Math.max(-0.5, Math.min(0.5, userPitchOffset + (e.clientY - prevY) * 0.006));
+      prevX = e.clientX;
+      prevY = e.clientY;
+    }, { passive: true });
+    window.addEventListener("pointerup", () => { isDragging = false; });
+    canvas.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+
+    const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+    const ease = (x) => {
+      const t = clamp01(x);
+      return t * t * (3 - 2 * t);
+    };
+
+    const sparkles = [];
+    let lastSparkleCycle = -1;
+
+    function spawnTopSparkles(w, topRowPx) {
+      const cx = w * 0.5;
+      for (let i = 0; i < 10; i++) {
+        const spreadX = (Math.random() - 0.5) * w * 0.28;
+        sparkles.push({
+          x: cx + spreadX,
+          y: topRowPx + Math.random() * 20,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -(30 + Math.random() * 48),
+          life: 1.0,
+          ch: WORD[Math.floor(Math.random() * WORD.length)],
+          size: fontSize * (0.85 + Math.random() * 0.35)
+        });
+      }
+    }
+
+    let particles = [];
+    let isDissolving = false;
+    let lastFrameChars = [];
+
+    function spawnParticlesFromFrame() {
+      particles = [];
+      for (let i = 0; i < lastFrameChars.length; i++) {
+        const item = lastFrameChars[i];
+        const delay = ((cols - item.c) / cols) * 0.45 + Math.random() * 0.35;
+        particles.push({
+          x: item.x,
+          y: item.y,
+          vx: 15 + Math.random() * 48,
+          phase: Math.random() * Math.PI * 2,
+          delay,
+          alpha: 1.0,
+          ch: item.ch,
+          color: item.color
+        });
+      }
+    }
+
+    const startTime = performance.now();
+    let lastTime = startTime;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const absT = now / 1000;
+      const t = ((now - startTime) / 1000) % 16;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const offsetX = (w - cols * cellW) * 0.5;
+      const offsetY = (h - rows * cellH) * 0.5;
+
+      const cycleLen = 2.4;
+      const cycleTime = absT % cycleLen;
+      const cycleIdx = Math.floor(absT / cycleLen);
+      const waveActive = cycleTime < 1.45;
+      const waveProgress = clamp01(cycleTime / 1.35);
+      const waveRow = roseBottomRow - waveProgress * (roseBottomRow - roseTopRow);
+
+      const tapAge = absT - manualPulseStart;
+      const tapActive = tapAge >= 0 && tapAge < 1.35;
+      const tapProgress = clamp01(tapAge / 1.25);
+      const tapRow = roseBottomRow - tapProgress * (roseBottomRow - roseTopRow);
+
+      if (waveProgress >= 0.86 && cycleIdx !== lastSparkleCycle && t < 11.2) {
+        lastSparkleCycle = cycleIdx;
+        spawnTopSparkles(w, offsetY + roseTopRow * cellH);
+      }
+
+      const midWave = waveActive ? Math.exp(-Math.pow((waveProgress - 0.65) / 0.25, 2)) : 0;
+
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, w, h);
+      textCtx.clearRect(0, 0, w, h);
+
+      if (t < 11.4) {
+        if (isDissolving) {
+          isDissolving = false;
+          particles = [];
+        }
+
+        const bloom = ease((t + 0.35) / 4.2);
+
+        for (let i = 0; i < petals.length; i++) {
+          const p = petals[i];
+          const localBloom = ease((bloom - p.t * 0.22) / 0.78);
+          const petalWaveTarget = 0.45 + (1 - p.t) * 0.50;
+          const petalPulse = waveActive
+            ? Math.exp(-Math.pow((waveProgress - petalWaveTarget) / 0.16, 2)) * 0.042
+            : 0;
+          p.mesh.rotation.x = p.closedTilt + (p.openTilt - p.closedTilt) * localBloom + petalPulse;
+        }
+
+        roseGroup.scale.setScalar(1 + midWave * 0.022);
+        roseGroup.rotation.y = t * 0.42 + userYawOffset;
+        roseGroup.rotation.x = userPitchOffset;
+
+        pinkLight1.position.x = Math.cos(t * 0.7) * 2.4;
+        pinkLight1.position.z = Math.sin(t * 0.7) * 2.4;
+        pinkLight1.position.y = -0.3 + waveProgress * 2.6;
+        pinkLight1.intensity = 1.25 + midWave * 0.65;
+
+        pinkLight2.position.x = Math.sin(t * 0.55) * 2.3;
+        pinkLight2.position.z = Math.cos(t * 0.55) * 2.3;
+        pinkLight2.intensity = 1.05 + Math.sin(t * 1.2) * 0.25;
+
+        hairMat.opacity = 0.20 + midWave * 0.11;
+
+        renderer.render(scene, camera);
+
+        ctx.save();
+        ctx.globalAlpha = 0.38 + midWave * 0.07;
+        ctx.drawImage(renderer.domElement, 0, 0, w, h);
+        ctx.restore();
+
+        sampleCtx.drawImage(renderer.domElement, 0, 0, cols, rows);
+        const imgData = sampleCtx.getImageData(0, 0, cols, rows).data;
+
+        textCtx.font = `bold ${fontSize}px ${FONT_FAMILY}`;
+        textCtx.textBaseline = "top";
+        textCtx.textAlign = "left";
+
+        lastFrameChars = [];
+        let minRFound = rows;
+        let maxRFound = 0;
+        const bandHeight = Math.max(3, (roseBottomRow - roseTopRow) * 0.16);
+
+        for (let r = 0; r < rows; r++) {
+          const py = offsetY + r * cellH;
+
+          const rowImp = waveActive
+            ? Math.exp(-Math.pow((r - waveRow) / bandHeight, 2)) * 0.30
+            : 0;
+          const tapRowImp = tapActive
+            ? Math.exp(-Math.pow((r - tapRow) / bandHeight, 2)) * 0.36
+            : 0;
+          const verticalImpulse = rowImp + tapRowImp;
+
+          for (let c = 0; c < cols; c++) {
+            const idx = (r * cols + c) * 4;
+            const R = imgData[idx];
+            const G = imgData[idx + 1];
+            const B = imgData[idx + 2];
+
+            const lum = (0.299 * R + 0.587 * G + 0.114 * B) / 255;
+            if (lum < 0.022) continue;
+
+            if (r < minRFound) minRFound = r;
+            if (r > maxRFound) maxRFound = r;
+
+            const isGreen = G > R * 1.08 && G > B * 1.05;
+            const impLift = 1 + verticalImpulse * 1.15;
+            const gamma = 0.78;
+
+            let outR, outG, outB;
+            if (isGreen) {
+              outR = Math.min(180, Math.round(Math.pow(R / 255, gamma) * 215 * impLift));
+              outG = Math.min(195, Math.round(Math.pow(G / 255, gamma) * 218 * impLift));
+              outB = Math.min(180, Math.round(Math.pow(B / 255, gamma) * 215 * impLift));
+            } else {
+              const shimmer = Math.sin(t * 1.7 + c * 0.09 - r * 0.09) * 0.5 + 0.5;
+              outR = Math.min(218, Math.round(Math.pow(R / 255, gamma) * 226 * impLift));
+              outG = Math.min(125, Math.round(Math.pow(G / 255, gamma) * 190 * impLift));
+              outB = Math.min(155, Math.round(Math.pow(B / 255, gamma) * (195 + shimmer * 32) * impLift));
+            }
+
+            const color = `rgb(${outR},${outG},${outB})`;
+            const ch = WORD[(c + r * 3) % WORD.length];
+            const px = offsetX + c * cellW;
+
+            textCtx.fillStyle = color;
+            textCtx.fillText(ch, px, py);
+
+            lastFrameChars.push({ c, x: px, y: py, ch, color });
+          }
+        }
+
+        if (maxRFound > minRFound) {
+          roseTopRow += (minRFound - roseTopRow) * 0.15;
+          roseBottomRow += (maxRFound - roseBottomRow) * 0.15;
+        }
+      } else {
+        if (!isDissolving) {
+          isDissolving = true;
+          spawnParticlesFromFrame();
+        }
+
+        const dissolveT = t - 11.4;
+        textCtx.font = `bold ${fontSize}px ${FONT_FAMILY}`;
+        textCtx.textBaseline = "top";
+        textCtx.textAlign = "left";
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (dissolveT > p.delay) {
+            p.vx += 75 * dt;
+            p.x += p.vx * dt;
+            p.y += Math.sin(t * 3 + p.phase) * 20 * dt;
+            p.alpha = Math.max(0, p.alpha - dt / 1.9);
+          }
+          if (p.alpha > 0.02) {
+            textCtx.globalAlpha = p.alpha;
+            textCtx.fillStyle = p.color;
+            textCtx.fillText(p.ch, p.x, p.y);
+          }
+        }
+        textCtx.globalAlpha = 1;
+      }
+
+      for (let i = sparkles.length - 1; i >= 0; i--) {
+        const sp = sparkles[i];
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vx *= 0.98;
+        sp.vy *= 0.97;
+        sp.life -= dt * 0.95;
+        if (sp.life <= 0) {
+          sparkles.splice(i, 1);
+          continue;
+        }
+        textCtx.save();
+        textCtx.globalAlpha = sp.life * 0.45;
+        textCtx.fillStyle = "#c4355d";
+        textCtx.font = `bold ${Math.round(sp.size)}px ${FONT_FAMILY}`;
+        textCtx.fillText(sp.ch, sp.x, sp.y);
+        textCtx.restore();
+      }
+
+      // Надпись сверху с отступом под Dynamic Island / шапку Telegram на iPhone
+      let topAlpha = 1;
+      if (t < 0.8) topAlpha = t / 0.8;
+      else if (t > 14.0) topAlpha = Math.max(0, 1 - (t - 14.0) / 1.5);
+
+      if (topAlpha > 0) {
+        textCtx.save();
+        textCtx.globalAlpha = topAlpha * (0.76 + midWave * 0.12);
+        textCtx.fillStyle = "#cfa0ae";
+        textCtx.font = `${Math.round(fontSize * 1.55)}px ${FONT_FAMILY}`;
+        textCtx.textAlign = "center";
+        textCtx.textBaseline = "top";
+        textCtx.fillText(TOP_TEXT, w * 0.5, Math.max(54, h * 0.085));
+        textCtx.restore();
+      }
+
+      glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+      glowCtx.drawImage(textCanvas, 0, 0, glowCanvas.width, glowCanvas.height);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.24 + midWave * 0.10;
+      ctx.drawImage(glowCanvas, 0, 0, w, h);
+      ctx.restore();
+
+      ctx.drawImage(textCanvas, 0, 0, w, h);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
